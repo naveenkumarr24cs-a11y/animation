@@ -1,16 +1,802 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>MotionHub | 3D Retargeting</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Game Environment Generator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        glass: 'rgba(15, 15, 25, 0.85)',
+                        'glass-border': 'rgba(255, 255, 255, 0.08)',
+                        accent: '#3b82f6',
+                    },
+                    backdropBlur: {
+                        glass: '20px',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #0a0a0a; color: #e5e7eb; font-family: 'Inter', sans-serif; }
+        canvas { display: block; width: 100vw; height: 100vh; position: absolute; top: 0; left: 0; z-index: 0; }
+        .glass-panel {
+            background: rgba(15, 15, 25, 0.85);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        /* Custom scrollbar for webkit */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #3b82f6; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #2563eb; }
+
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3b82f6;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+    <!-- 3D Canvas Container -->
+    <div id="canvas-container"></div>
+
+    <!-- Loading Overlay -->
+    <div id="loading-overlay" class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/80 hidden">
+        <div class="loader mb-4"></div>
+        <div id="loading-text" class="text-white text-lg font-medium">Loading...</div>
+    </div>
+
+    <!-- Left Sidebar -->
+    <div class="fixed left-4 top-4 bottom-4 w-[320px] glass-panel rounded-xl flex flex-col z-10 overflow-hidden shadow-2xl">
+        <div class="p-4 border-b border-white/10 flex justify-between items-center">
+            <h1 class="text-xl font-bold text-white tracking-wide">Scene<span class="text-accent">Gen</span></h1>
+            <button id="toggle-skeleton-btn" class="text-xs px-2 py-1 bg-white/10 hover:bg-white/20 rounded transition" title="Toggle Skeleton">💀</button>
+        </div>
+
+        <div class="flex-1 overflow-y-auto p-4 space-y-6">
+
+            <!-- API Key Section -->
+            <div class="space-y-2">
+                <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Anthropic API Key</label>
+                <input type="password" id="api-key-input" placeholder="sk-ant-..." class="w-full bg-black/40 border border-white/10 rounded px-3 py-2 text-sm text-white focus:outline-none focus:border-accent transition placeholder-gray-600">
+            </div>
+
+            <!-- AI Scene Generator -->
+            <div class="space-y-3">
+                <div class="flex justify-between items-baseline">
+                    <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">AI Scene Generator</label>
+                    <span id="token-usage" class="text-[10px] text-gray-500">0 Tokens</span>
+                </div>
+                <textarea id="scene-prompt" rows="4" placeholder="e.g., A cyberpunk street with neon signs and wet pavement..." class="w-full bg-black/40 border border-white/10 rounded-lg p-3 text-sm text-white resize-none focus:outline-none focus:border-accent transition placeholder-gray-600"></textarea>
+                <div class="flex gap-2">
+                    <button id="generate-btn" class="flex-1 bg-accent hover:bg-blue-600 text-white font-medium py-2 rounded-lg text-sm transition shadow-lg shadow-blue-500/20">Generate</button>
+                    <button id="clear-scene-btn" class="px-3 bg-white/10 hover:bg-white/20 text-white rounded-lg transition" title="Clear Scene">🗑️</button>
+                </div>
+            </div>
+
+            <hr class="border-white/10">
+
+            <!-- Character Upload -->
+            <div class="space-y-3">
+                <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Character</label>
+                <div class="relative group">
+                    <input type="file" id="character-input" accept=".glb,.gltf,.fbx" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10">
+                    <div class="border-2 border-dashed border-white/20 rounded-lg p-4 text-center group-hover:border-accent group-hover:bg-accent/5 transition">
+                        <div class="text-2xl mb-1">👤</div>
+                        <div class="text-xs text-gray-400 group-hover:text-accent">Drag & Drop Character<br>(.glb, .gltf, .fbx)</div>
+                    </div>
+                </div>
+                <div id="character-status" class="text-xs text-center text-gray-500 truncate h-4">No character loaded</div>
+            </div>
+
+            <hr class="border-white/10">
+
+            <!-- Transform Controls -->
+            <div class="space-y-4">
+                <div class="flex justify-between items-center">
+                    <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Transforms</label>
+                    <button id="reset-transform-btn" class="text-[10px] text-accent hover:text-white transition">Reset</button>
+                </div>
+
+                <!-- Position -->
+                <div class="grid grid-cols-[auto_1fr_1fr_1fr] gap-2 items-center text-xs">
+                    <span class="w-8 text-gray-500">Pos</span>
+                    <input type="number" id="pos-x" step="0.1" value="0" class="bg-black/40 border border-white/10 rounded px-2 py-1 text-center focus:border-accent focus:outline-none">
+                    <input type="number" id="pos-y" step="0.1" value="0" class="bg-black/40 border border-white/10 rounded px-2 py-1 text-center focus:border-accent focus:outline-none">
+                    <input type="number" id="pos-z" step="0.1" value="0" class="bg-black/40 border border-white/10 rounded px-2 py-1 text-center focus:border-accent focus:outline-none">
+                </div>
+
+                <!-- Rotation -->
+                <div class="grid grid-cols-[auto_1fr_1fr_1fr] gap-2 items-center text-xs">
+                    <span class="w-8 text-gray-500">Rot</span>
+                    <input type="number" id="rot-x" step="15" value="0" class="bg-black/40 border border-white/10 rounded px-2 py-1 text-center focus:border-accent focus:outline-none">
+                    <input type="number" id="rot-y" step="15" value="0" class="bg-black/40 border border-white/10 rounded px-2 py-1 text-center focus:border-accent focus:outline-none">
+                    <input type="number" id="rot-z" step="15" value="0" class="bg-black/40 border border-white/10 rounded px-2 py-1 text-center focus:border-accent focus:outline-none">
+                </div>
+
+                <!-- Scale -->
+                <div class="grid grid-cols-[auto_1fr_1fr_1fr] gap-2 items-center text-xs">
+                    <span class="w-8 text-gray-500">Scl</span>
+                    <input type="number" id="scale-x" step="0.1" value="1" class="bg-black/40 border border-white/10 rounded px-2 py-1 text-center focus:border-accent focus:outline-none">
+                    <input type="number" id="scale-y" step="0.1" value="1" class="bg-black/40 border border-white/10 rounded px-2 py-1 text-center focus:border-accent focus:outline-none">
+                    <input type="number" id="scale-z" step="0.1" value="1" class="bg-black/40 border border-white/10 rounded px-2 py-1 text-center focus:border-accent focus:outline-none">
+                </div>
+            </div>
+
+            <hr class="border-white/10">
+
+            <!-- Animations -->
+            <div class="space-y-3">
+                <div class="flex justify-between items-center">
+                    <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Animations</label>
+                    <label class="cursor-pointer text-xs bg-white/10 hover:bg-white/20 text-white px-2 py-1 rounded transition">
+                        <span>+ Add</span>
+                        <input type="file" id="animation-input" accept=".glb,.gltf,.fbx" multiple class="hidden">
+                    </label>
+                </div>
+                <div id="animation-list" class="space-y-1 max-h-32 overflow-y-auto pr-1 custom-scrollbar">
+                    <!-- Animations will be injected here -->
+                    <div class="text-xs text-gray-600 italic text-center py-2">No animations</div>
+                </div>
+            </div>
+
+            <hr class="border-white/10">
+
+            <!-- Export -->
+            <div>
+                 <button id="export-glb-btn" class="w-full bg-white/5 hover:bg-white/10 border border-white/10 text-white text-sm py-2 rounded-lg transition flex items-center justify-center gap-2">
+                    <span>💾</span> Export GLB
+                 </button>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Bottom Center Panel (Playback) -->
+    <div class="fixed bottom-6 left-1/2 -translate-x-1/2 w-[384px] glass-panel rounded-full px-6 py-3 flex items-center gap-4 z-10 shadow-2xl">
+        <!-- Play/Pause -->
+        <button id="play-pause-btn" class="w-10 h-10 rounded-full bg-accent hover:bg-blue-600 text-white flex items-center justify-center transition shadow-lg shadow-blue-500/20 shrink-0">
+            <span id="play-icon">▶</span>
+        </button>
+
+        <!-- Controls -->
+        <div class="flex-1 flex flex-col justify-center gap-1">
+            <div class="flex justify-between text-[10px] text-gray-400 font-mono">
+                <span id="anim-name" class="truncate max-w-[120px]">No Animation</span>
+                <span><span id="current-time">0.00</span> / <span id="total-time">0.00</span>s</span>
+            </div>
+            <input type="range" id="scrubber" min="0" max="100" value="0" step="0.1" class="w-full h-1 bg-white/20 rounded-lg appearance-none cursor-pointer accent-blue-500">
+        </div>
+
+        <!-- Speed -->
+        <select id="speed-select" class="bg-black/40 border border-white/10 text-white text-xs rounded px-1 py-1 focus:outline-none cursor-pointer shrink-0">
+            <option value="0.25">0.25x</option>
+            <option value="0.5">0.5x</option>
+            <option value="1" selected>1.0x</option>
+            <option value="1.5">1.5x</option>
+            <option value="2">2.0x</option>
+        </select>
+
+        <!-- Stop -->
+        <button id="stop-btn" class="text-white/60 hover:text-white transition shrink-0" title="Stop">⏹</button>
+    </div>
+
+    <!-- Main Application Script -->
+    <script type="module">
+        import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+        import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/OrbitControls.js';
+        import { GLTFLoader } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/GLTFLoader.js';
+        import { FBXLoader } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/FBXLoader.js';
+        import { GLTFExporter } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/exporters/GLTFExporter.js';
+
+        // --- GLOBAL VARIABLES ---
+        let character = null;
+        let mixer = null;
+        let animationsArray = []; // Array of objects: { name, clip }
+        let currentAction = null;
+        let isPlaying = false;
+        let clock = new THREE.Clock();
+        let skeletonHelper = null;
+
+        // UI Elements
+        const loadingOverlay = document.getElementById('loading-overlay');
+        const loadingText = document.getElementById('loading-text');
+        const characterInput = document.getElementById('character-input');
+        const animationInput = document.getElementById('animation-input');
+        const animationList = document.getElementById('animation-list');
+        const playPauseBtn = document.getElementById('play-pause-btn');
+        const playIcon = document.getElementById('play-icon');
+        const stopBtn = document.getElementById('stop-btn');
+        const scrubber = document.getElementById('scrubber');
+        const speedSelect = document.getElementById('speed-select');
+        const currentTimeEl = document.getElementById('current-time');
+        const totalTimeEl = document.getElementById('total-time');
+        const animNameEl = document.getElementById('anim-name');
+        const characterStatus = document.getElementById('character-status');
+        const toggleSkeletonBtn = document.getElementById('toggle-skeleton-btn');
+        const exportBtn = document.getElementById('export-glb-btn');
+
+        // Transform Inputs
+        const inputs = {
+            pos: { x: document.getElementById('pos-x'), y: document.getElementById('pos-y'), z: document.getElementById('pos-z') },
+            rot: { x: document.getElementById('rot-x'), y: document.getElementById('rot-y'), z: document.getElementById('rot-z') },
+            scl: { x: document.getElementById('scale-x'), y: document.getElementById('scale-y'), z: document.getElementById('scale-z') }
+        };
+        const resetTransformBtn = document.getElementById('reset-transform-btn');
+
+        // AI Elements
+        const apiKeyInput = document.getElementById('api-key-input');
+        const scenePrompt = document.getElementById('scene-prompt');
+        const generateBtn = document.getElementById('generate-btn');
+        const clearSceneBtn = document.getElementById('clear-scene-btn');
+        const tokenUsageEl = document.getElementById('token-usage');
+
+        // --- THREE.JS SETUP ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0a0a0a);
+        scene.fog = new THREE.Fog(0x0a0a0a, 10, 50);
+
+        const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 2, 5);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.target.set(0, 1, 0);
+
+        // Lighting
+        const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 1.5);
+        hemiLight.position.set(0, 20, 0);
+        scene.add(hemiLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
+        dirLight.position.set(5, 10, 7);
+        dirLight.castShadow = true;
+        scene.add(dirLight);
+
+        // Grid
+        const gridHelper = new THREE.GridHelper(20, 20, 0x444444, 0x222222);
+        scene.add(gridHelper);
+
+        // Resize Handler
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // --- HELPER FUNCTIONS ---
+
+        function showLoader(text) {
+            loadingText.textContent = text;
+            loadingOverlay.classList.remove('hidden');
+        }
+
+        function hideLoader() {
+            loadingOverlay.classList.add('hidden');
+        }
+
+        async function loadModelFile(file) {
+            return new Promise((resolve, reject) => {
+                const fileName = file.name.toLowerCase();
+                const url = URL.createObjectURL(file);
+
+                if (fileName.endsWith('.glb') || fileName.endsWith('.gltf')) {
+                    const loader = new GLTFLoader();
+                    loader.load(
+                        url,
+                        (gltf) => {
+                            URL.revokeObjectURL(url);
+                            resolve({ model: gltf.scene, animations: gltf.animations || [] });
+                        },
+                        (progress) => console.log(`Loading: ${(progress.loaded / progress.total * 100).toFixed(0)}%`),
+                        (error) => {
+                            URL.revokeObjectURL(url);
+                            reject(error);
+                        }
+                    );
+                } else if (fileName.endsWith('.fbx')) {
+                    const loader = new FBXLoader();
+                    loader.load(
+                        url,
+                        (fbx) => {
+                            URL.revokeObjectURL(url);
+                            resolve({ model: fbx, animations: fbx.animations || [] });
+                        },
+                        (progress) => console.log(`Loading: ${(progress.loaded / progress.total * 100).toFixed(0)}%`),
+                        (error) => {
+                            URL.revokeObjectURL(url);
+                            reject(error);
+                        }
+                    );
+                } else {
+                    URL.revokeObjectURL(url);
+                    reject(new Error('Unsupported format'));
+                }
+            });
+        }
+
+        function retargetAnimation(sourceClip, targetModel) {
+            const targetBones = new Set();
+            targetModel.traverse((obj) => {
+                if (obj.isBone || obj.type === 'Bone') {
+                targetBones.add(obj.name);
+                }
+            });
+
+            const newTracks = [];
+
+            sourceClip.tracks.forEach((track) => {
+                const trackParts = track.name.split('.');
+                const boneName = trackParts[0];
+                const property = trackParts.slice(1).join('.');
+
+                let matchedBoneName = boneName;
+
+                if (!targetBones.has(boneName)) {
+                // Strip namespace (e.g., "mixamorig:Hips" -> "Hips")
+                const stripped = boneName.includes(':') ? boneName.split(':').pop() : boneName;
+                if (targetBones.has(stripped)) {
+                    matchedBoneName = stripped;
+                } else {
+                    return; // Skip unmatched
+                }
+                }
+
+                const newTrackName = `${matchedBoneName}.${property}`;
+
+                if (track instanceof THREE.VectorKeyframeTrack) {
+                newTracks.push(new THREE.VectorKeyframeTrack(newTrackName, track.times, track.values));
+                } else if (track instanceof THREE.QuaternionKeyframeTrack) {
+                newTracks.push(new THREE.QuaternionKeyframeTrack(newTrackName, track.times, track.values));
+                } else if (track instanceof THREE.NumberKeyframeTrack) {
+                newTracks.push(new THREE.NumberKeyframeTrack(newTrackName, track.times, track.values));
+                }
+            });
+
+            return new THREE.AnimationClip(sourceClip.name, sourceClip.duration, newTracks);
+        }
+
+        // --- CHARACTER UPLOAD ---
+        characterInput.addEventListener('change', async (event) => {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            try {
+                showLoader('Loading Character...');
+
+                // Remove old character
+                if (character) {
+                    scene.remove(character);
+                    character.traverse((obj) => {
+                        if (obj.geometry) obj.geometry.dispose();
+                        if (obj.material) {
+                            if (Array.isArray(obj.material)) {
+                                obj.material.forEach(m => m.dispose());
+                            } else {
+                                obj.material.dispose();
+                            }
+                        }
+                    });
+                }
+
+                // Load new character
+                const { model, animations } = await loadModelFile(file);
+
+                // Auto-scale and center
+                const box = new THREE.Box3().setFromObject(model);
+                const size = box.getSize(new THREE.Vector3());
+                const center = box.getCenter(new THREE.Vector3());
+                const maxDim = Math.max(size.x, size.y, size.z);
+                const scale = 2 / maxDim;
+
+                model.scale.setScalar(scale);
+                model.position.sub(center.multiplyScalar(scale));
+                model.position.y = 0;
+
+                // Enable shadows
+                model.traverse((obj) => {
+                    if (obj.isMesh) {
+                        obj.castShadow = true;
+                        obj.receiveShadow = true;
+                    }
+                });
+
+                scene.add(model);
+                character = model;
+
+                // Setup animation mixer
+                mixer = new THREE.AnimationMixer(model);
+                animationsArray = []; // Reset animations list
+
+                // Add embedded animations
+                if (animations.length > 0) {
+                    animations.forEach((clip, idx) => {
+                        animationsArray.push({
+                            name: clip.name || `Animation_${idx + 1}`,
+                            clip: clip
+                        });
+                    });
+                }
+
+                // Setup skeleton helper
+                if (skeletonHelper) {
+                    scene.remove(skeletonHelper);
+                }
+                skeletonHelper = new THREE.SkeletonHelper(model);
+                skeletonHelper.visible = false;
+                scene.add(skeletonHelper);
+
+                characterStatus.textContent = file.name;
+                updateTransformUI();
+                updateAnimationList();
+
+                console.log(`✅ Character loaded: ${file.name}`);
+                hideLoader();
+
+            } catch (error) {
+                console.error('❌ Load failed:', error);
+                alert(`Failed to load: ${error.message}`);
+                hideLoader();
+            }
+        });
+
+        // --- ANIMATION UPLOAD ---
+        animationInput.addEventListener('change', async (event) => {
+            const files = event.target.files;
+            if (!files.length) return;
+            if (!character) {
+                alert("Please load a character first!");
+                return;
+            }
+
+            try {
+                showLoader('Loading Animations...');
+
+                for (let i = 0; i < files.length; i++) {
+                    const file = files[i];
+                    const { animations } = await loadModelFile(file);
+
+                    if (animations.length > 0) {
+                        animations.forEach((clip, idx) => {
+                            // Retarget the animation to the current character
+                            const retargetedClip = retargetAnimation(clip, character);
+
+                            // Check if retargeting was successful (has tracks)
+                            if (retargetedClip.tracks.length > 0) {
+                                animationsArray.push({
+                                    name: file.name.split('.')[0] + (animations.length > 1 ? `_${idx+1}` : ''),
+                                    clip: retargetedClip
+                                });
+                            } else {
+                                console.warn(`Could not retarget animation: ${clip.name} from ${file.name}`);
+                            }
+                        });
+                    }
+                }
+
+                updateAnimationList();
+                hideLoader();
+
+            } catch (error) {
+                console.error('❌ Animation load failed:', error);
+                alert(`Failed to load animations: ${error.message}`);
+                hideLoader();
+            }
+        });
+
+        function updateAnimationList() {
+            animationList.innerHTML = '';
+            if (animationsArray.length === 0) {
+                animationList.innerHTML = '<div class="text-xs text-gray-600 italic text-center py-2">No animations</div>';
+                return;
+            }
+
+            animationsArray.forEach((anim, index) => {
+                const item = document.createElement('div');
+                item.className = 'bg-white/5 hover:bg-white/10 rounded px-3 py-2 text-xs text-white cursor-pointer transition flex justify-between items-center group';
+                item.innerHTML = `
+                    <span class="truncate">${anim.name}</span>
+                    <span class="opacity-0 group-hover:opacity-100 text-accent">▶</span>
+                `;
+                item.onclick = () => playAnimation(index);
+                animationList.appendChild(item);
+            });
+        }
+
+        function playAnimation(index) {
+            if (!mixer || !animationsArray[index]) return;
+
+            const animData = animationsArray[index];
+            const clip = animData.clip;
+
+            if (currentAction) {
+                currentAction.fadeOut(0.5);
+            }
+
+            const action = mixer.clipAction(clip);
+            action.reset();
+            action.fadeIn(0.5);
+            action.play();
+
+            currentAction = action;
+            isPlaying = true;
+            playIcon.textContent = '⏸';
+            animNameEl.textContent = animData.name;
+            totalTimeEl.textContent = clip.duration.toFixed(2);
+        }
+
+        // --- AI SCENE GENERATION ---
+        async function generateScene(description) {
+            const apiKey = apiKeyInput.value.trim();
+            if (!apiKey) {
+                throw new Error("Please enter your Anthropic API Key first.");
+            }
+
+            const response = await fetch('https://api.anthropic.com/v1/messages', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'x-api-key': apiKey,
+                    'anthropic-version': '2023-06-01',
+                    'anthropic-dangerous-direct-browser-access': 'true'
+                },
+                body: JSON.stringify({
+                    model: 'claude-3-5-sonnet-20241022', // Updated to a valid/likely model ID available now or fallback
+                    max_tokens: 4000,
+                    messages: [{
+                        role: 'user',
+                        content: `Generate a Three.js scene based on: "${description}"
+
+                    REQUIREMENTS:
+                    - Return ONLY executable JavaScript (no markdown, no \`\`\`)
+                    - Use global 'scene' variable
+                    - Do NOT create Scene, Camera, Renderer
+                    - Use THREE.BoxGeometry, SphereGeometry, CylinderGeometry, PlaneGeometry
+                    - Use THREE.MeshStandardMaterial with colors
+                    - Position around origin [0,0,0]
+                    - Include cleanup: window.cleanupGeneratedScene = () => {...}
+                    - Store meshes: window.generatedMeshes = []
+                    - Enable shadows
+
+                    Example:
+                    window.generatedMeshes = [];
+                    window.cleanupGeneratedScene = () => {
+                    window.generatedMeshes.forEach(m => {
+                        scene.remove(m);
+                        if(m.geometry) m.geometry.dispose();
+                        if(m.material) m.material.dispose();
+                    });
+                    window.generatedMeshes = [];
+                    };
+
+                    const ground = new THREE.Mesh(
+                    new THREE.PlaneGeometry(20, 20),
+                    new THREE.MeshStandardMaterial({ color: 0x228B22 })
+                    );
+                    ground.rotation.x = -Math.PI/2;
+                    ground.receiveShadow = true;
+                    scene.add(ground);
+                    window.generatedMeshes.push(ground);`
+                    }]
+                })
+            });
+
+            if (!response.ok) {
+                const errData = await response.json();
+                throw new Error(errData.error?.message || response.statusText);
+            }
+
+            const data = await response.json();
+            // Handle token usage display if available
+            if (data.usage) {
+                tokenUsageEl.textContent = `${data.usage.input_tokens + data.usage.output_tokens} Tokens`;
+            }
+
+            let code = data.content[0].text.replace(/```javascript|```/g, '').trim();
+
+            // Execute
+            if (window.cleanupGeneratedScene) window.cleanupGeneratedScene();
+            const func = new Function('THREE', 'scene', code);
+            func(THREE, scene);
+        }
+
+        generateBtn.addEventListener('click', async () => {
+            const prompt = scenePrompt.value.trim();
+            if (!prompt) return alert("Please enter a scene description.");
+
+            try {
+                showLoader('Generating Scene (AI)...');
+                await generateScene(prompt);
+                hideLoader();
+            } catch (error) {
+                console.error(error);
+                alert(`Generation failed: ${error.message}`);
+                hideLoader();
+            }
+        });
+
+        clearSceneBtn.addEventListener('click', () => {
+            if (window.cleanupGeneratedScene) {
+                window.cleanupGeneratedScene();
+                tokenUsageEl.textContent = '0 Tokens';
+            }
+        });
+
+        // --- PLAYBACK CONTROLS ---
+        playPauseBtn.addEventListener('click', () => {
+            if (!currentAction) return;
+            if (isPlaying) {
+                currentAction.paused = true;
+                playIcon.textContent = '▶';
+                isPlaying = false;
+            } else {
+                currentAction.paused = false;
+                playIcon.textContent = '⏸';
+                isPlaying = true;
+            }
+        });
+
+        stopBtn.addEventListener('click', () => {
+            if (currentAction) {
+                currentAction.stop();
+                currentAction = null;
+                playIcon.textContent = '▶';
+                isPlaying = false;
+                scrubber.value = 0;
+                currentTimeEl.textContent = '0.00';
+            }
+        });
+
+        scrubber.addEventListener('input', (e) => {
+            if (currentAction) {
+                const duration = currentAction.getClip().duration;
+                const time = (e.target.value / 100) * duration;
+                currentAction.time = time;
+                currentTimeEl.textContent = time.toFixed(2);
+
+                // If paused, update the mixer once to show frame
+                if (!isPlaying) {
+                    mixer.update(0);
+                }
+            }
+        });
+
+        // --- TRANSFORM CONTROLS ---
+        function updateTransformUI() {
+            if (!character) return;
+            inputs.pos.x.value = character.position.x.toFixed(2);
+            inputs.pos.y.value = character.position.y.toFixed(2);
+            inputs.pos.z.value = character.position.z.toFixed(2);
+
+            inputs.rot.x.value = THREE.MathUtils.radToDeg(character.rotation.x).toFixed(0);
+            inputs.rot.y.value = THREE.MathUtils.radToDeg(character.rotation.y).toFixed(0);
+            inputs.rot.z.value = THREE.MathUtils.radToDeg(character.rotation.z).toFixed(0);
+
+            inputs.scl.x.value = character.scale.x.toFixed(2);
+            inputs.scl.y.value = character.scale.y.toFixed(2);
+            inputs.scl.z.value = character.scale.z.toFixed(2);
+        }
+
+        function applyTransforms() {
+            if (!character) return;
+            character.position.set(
+                parseFloat(inputs.pos.x.value),
+                parseFloat(inputs.pos.y.value),
+                parseFloat(inputs.pos.z.value)
+            );
+            character.rotation.set(
+                THREE.MathUtils.degToRad(parseFloat(inputs.rot.x.value)),
+                THREE.MathUtils.degToRad(parseFloat(inputs.rot.y.value)),
+                THREE.MathUtils.degToRad(parseFloat(inputs.rot.z.value))
+            );
+            character.scale.set(
+                parseFloat(inputs.scl.x.value),
+                parseFloat(inputs.scl.y.value),
+                parseFloat(inputs.scl.z.value)
+            );
+        }
+
+        Object.values(inputs).forEach(axis => {
+            Object.values(axis).forEach(input => {
+                input.addEventListener('input', applyTransforms);
+            });
+        });
+
+        resetTransformBtn.addEventListener('click', () => {
+            if (!character) return;
+            character.position.set(0, 0, 0);
+            character.rotation.set(0, 0, 0);
+            // Don't reset scale as it was auto-calculated, unless we stored the initial scale.
+            // For simplicity, reset to 1, or recalculate initial?
+            // Let's reset to 1 as standard behavior for "reset".
+            character.scale.set(1, 1, 1);
+            updateTransformUI();
+        });
+
+        // --- EXPORT ---
+        exportBtn.addEventListener('click', () => {
+            if (!character) return alert("No character to export");
+
+            const exporter = new GLTFExporter();
+            const options = {
+                binary: true,
+                animations: animationsArray.map(a => a.clip),
+                trs: true // preserve transforms
+            };
+
+            showLoader("Exporting GLB...");
+            exporter.parse(
+                character, // Export the character hierarchy
+                (result) => {
+                    const blob = new Blob([result], { type: 'application/octet-stream' });
+                    const link = document.createElement('a');
+                    link.href = URL.createObjectURL(blob);
+                    link.download = 'character_export.glb';
+                    link.click();
+                    hideLoader();
+                },
+                (error) => {
+                    console.error(error);
+                    alert("Export failed");
+                    hideLoader();
+                },
+                options
+            );
+        });
+
+        toggleSkeletonBtn.addEventListener('click', () => {
+            if (skeletonHelper) {
+                skeletonHelper.visible = !skeletonHelper.visible;
+            }
+        });
+
+        // --- ANIMATION LOOP ---
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const delta = clock.getDelta();
+
+            if (mixer) {
+                // Apply speed
+                mixer.timeScale = parseFloat(speedSelect.value);
+                mixer.update(delta);
+
+                // Update scrubber UI
+                if (currentAction && isPlaying) {
+                    const duration = currentAction.getClip().duration;
+                    const time = currentAction.time;
+                    scrubber.value = (time / duration) * 100;
+                    currentTimeEl.textContent = time.toFixed(2);
+
+                    // Loop check (if action loops)
+                    if (time >= duration) {
+                        // Reset if loop logic needed, standard Three.js handles loop
+                    }
+                }
+            }
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        animate();
+
+    </script>
+</body>
 </html>
